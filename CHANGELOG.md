@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- With `--extract-html`, an element marked `role="navigation"` is dropped like `<nav>`, on any site: Wikipedia's
+  "Part of a series" sidebar no longer opens the article as a table of links.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

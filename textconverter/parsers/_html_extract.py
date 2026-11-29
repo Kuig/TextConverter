@@ -35,7 +35,8 @@ class _ContentExtractor(HTMLParser):
     """Pre-pass stdlib-only: removes noise, isolates the main content block.
 
     Strategy:
-      1. Skip noise tags and ``hidden`` elements (and all their children); a
+      1. Skip noise tags, ``hidden`` elements and those marked
+         ``role="navigation"`` (and all their children); a
          <header> inside the main block is the article's own (title, byline)
          and stays
       2. If <main>, <article>, or role=main is found -> return only that block
@@ -68,6 +69,8 @@ class _ContentExtractor(HTMLParser):
         if tag in _NOISE and not (tag == 'header' and self._main_at is not None):
             return True
         if 'hidden' in ad:  # Not rendered by browsers
+            return True
+        if 'navigation' in (ad.get('role') or '').split():  # The ARIA form of <nav>
             return True
         return any(profile.skip_subtree(tag, ad) for profile in self._profiles)
 

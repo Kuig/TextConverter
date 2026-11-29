@@ -98,7 +98,7 @@ A picture cropped in Word or PowerPoint is extracted cropped, as it shows. The p
 
 ## HTML Extraction & Site Cleanup
 
-`--extract-html` (API: `extract_html=True`) runs a generic pre-pass that drops noise tags (`script`, `nav`, `footer`, …) and `hidden` elements, whitelists attributes, and isolates the `<main>` / `<article>` block (a `<header>` inside it, the article's title and byline, stays). A link inside a heading to the page itself (a permalink) keeps only its text. A page whose text only JavaScript fills in (a single-page app) converts to nothing, with a warning.
+`--extract-html` (API: `extract_html=True`) runs a generic pre-pass that drops noise tags (`script`, `nav`, `footer`, …), `hidden` elements and those marked `role="navigation"`, whitelists attributes, and isolates the `<main>` / `<article>` block (a `<header>` inside it, the article's title and byline, stays). A link inside a heading to the page itself (a permalink) keeps only its text. A page whose text only JavaScript fills in (a single-page app) converts to nothing, with a warning.
 
 On top of that, **site-specific cleanup profiles** activate automatically for pages they recognize; several can apply to one page. All of them leave images to `--image-handling`, and those for a known site make the page's relative links absolute, so they can be followed from the result.
 

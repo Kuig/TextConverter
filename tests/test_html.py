@@ -111,6 +111,17 @@ class TestHtmlRobustness(BaseConverterTest):
         self.assertNotIn("Screen reader label", md)
         self.assertIn("Shown.", md)
 
+    def test_navigation_role_is_dropped_like_nav(self):
+        """Wikipedia's "Part of a series" sidebar is a table marked role="navigation"."""
+        md = _md('<body><main><table role="navigation"><tr><th>Series</th></tr>'
+                 '<tr><td><a href="/a">Topic A</a></td></tr></table>'
+                 '<ul role="navigation region"><li><a href="/b">Topic B</a></li></ul>'
+                 '<p>Body.</p></main></body>', extract_html=True)
+        self.assertNotIn("Topic A", md)
+        self.assertNotIn("Series", md)
+        self.assertNotIn("Topic B", md)
+        self.assertIn("Body.", md)
+
     def test_heading_permalinks_keep_only_their_text(self):
         """An in-page link inside a heading is a permalink; other links in headings stay."""
         md = _md('<body><main><h2 id="syntax"><a class="heading-anchor" href="#syntax">Syntax</a></h2>'

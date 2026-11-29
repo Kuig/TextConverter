@@ -90,7 +90,8 @@ class TestWikipediaCleanup(BaseConverterTest):
     def test_not_triggered_without_profile(self):
         """extract_html alone (no matching profile) leaves Wikipedia chrome in place."""
         md = self._render(profiles=())
-        self.assertIn("Navlink A", md)
+        self.assertIn("additional citations", md)
+        self.assertNotIn("Navlink A", md)  # role="navigation": generic extraction drops it
         self.assertIn("See also", md)
         self.assertIn(r"[<sup>\[1\]</sup>](#cite_note-1)", md)
 
@@ -104,7 +105,8 @@ class TestWikipediaCleanup(BaseConverterTest):
     def test_site_cleanup_opt_out(self):
         """site_cleanup=False downgrades to generic extraction even on a Wikipedia page."""
         md = textconverter.convert_text(self.html, "html", "markdown", textconverter.ConvertOptions(extract_html=True, site_cleanup=False))
-        self.assertIn("Navlink A", md)
+        self.assertIn("additional citations", md)
+        self.assertNotIn("Navlink A", md)  # role="navigation": generic extraction drops it
         self.assertIn("See also", md)
 
     def test_config_toggles(self):
