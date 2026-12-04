@@ -22,6 +22,7 @@ TextConverter/
 ├── DocsOutput/                      ← Generated output documents
 ├── tests/                           ← Unit test suite (unittest)
 ├── Windows Integration/             ← Windows shell context menu integration
+│   ├── claude-skills/textconverter-slides/SKILL.md  ← Claude skill: slides in the Markdown the pptx renderer reads
 │   ├── convert.cmd                  ← Runs one menu entry: a file, or the clipboard into a folder, never overwriting
 │   ├── launch_gui.bat               ← Starts the GUI, optionally on a file
 │   └── generate_registry_files.ps1  ← Dynamic registry file generator

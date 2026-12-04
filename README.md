@@ -254,6 +254,12 @@ You can also:
 - Create a shortcut to `launch_gui.bat` on your Desktop or Start Menu for quick access.
 - Pin it to the Start Menu or taskbar for even faster launching.
 
+#### Claude Skill for Slides
+
+`Windows Integration/claude-skills/textconverter-slides/SKILL.md` is a skill for Claude: it describes the Markdown that TextConverter turns into a PowerPoint deck (`##` slides, `#` sections, footnotes as speaker notes, placed pictures and text boxes), so Claude writes slides that convert well. With TextConverter on the same machine, Claude runs `textconverter convert deck.md deck.pptx` itself; otherwise convert the file with **Convert with TextConverter... > PowerPoint**.
+
+To install it, copy the `textconverter-slides` folder into `%USERPROFILE%\.claude\skills\` for Claude Code, or zip the folder and upload it in the Skills settings of the Claude app.
+
 ---
 
 ## Documentation

@@ -726,3 +726,32 @@ class TestPictureCrop(BaseConverterTest):
         self.assertEqual((size, color), ((20, 30), (0, 0, 255)))
         w, h = framed_size(image.frame, prs.slide_width, prs.slide_height, size)
         self.assertAlmostEqual(h / w, 1.5, delta=0.05)
+
+
+class TestSlidesSkill(PptxOutputTest):
+    """The example of the Claude skill shipped in Windows Integration gives the deck the skill says it does."""
+
+    SKILL = INPUT_DIR.parent.parent / "Windows Integration" / "claude-skills" / "textconverter-slides" / "SKILL.md"
+
+    def _example(self) -> str:
+        text = self.SKILL.read_text(encoding="utf-8")
+        section = text.split("## Complete example", 1)[1]
+        return section.split("```markdown\n", 1)[1].split("\n```\n", 1)[0] + "\n"
+
+    def test_the_example_gives_the_described_deck(self):
+        from textconverter.renderers.pptx_renderer import SLIDE_HEIGHT, SLIDE_WIDTH
+        path = self._save(self._example())
+        prs = Presentation(path)
+        slides = list(prs.slides)
+        self.assertEqual([s.shapes.title.text for s in slides],
+                         ["Quarterly Review", "What went well", "Numbers by region", "Plan for Q1", "Growth model"])
+        self.assertEqual(slides[0].slide_layout.name, "Title Slide")
+        notes = [s.notes_slide.notes_text_frame.text if s.has_notes_slide else "" for s in slides]
+        self.assertEqual(notes, ["", "Measured on paying accounts only.", "", "",
+                                 "Say that g is fitted on the last six months."])
+        (box,) = [sh for sh in slides[3].shapes if sh.shape_type == 17]  # MSO_SHAPE_TYPE.TEXT_BOX
+        self.assertEqual((round(box.left / SLIDE_WIDTH * 100), round(box.top / SLIDE_HEIGHT * 100)), (60, 25))
+        self.assertTrue(any(sh.has_table for sh in slides[2].shapes))
+        self.assertEqual([(level, title) for level, title in _headings(self._read(path)) if level == 1],
+                         [(1, "Results"), (1, "Next steps")])
+        self.assertEqual(prs.core_properties.title, "Quarterly Review")
