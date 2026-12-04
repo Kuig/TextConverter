@@ -29,8 +29,9 @@ def cmd_convert(args: argparse.Namespace) -> None:
                 code_parsing=args.code_parsing,
                 extract_html=args.extract_html,
                 discard_links=args.discard_links,
-                site_cleanup=False if args.no_site_cleanup else None,
+                site_cleanup=args.site_cleanup,
                 pdf_mode=args.pdf_mode,
+                spare_gpu=args.spare_gpu,
             ),
             from_format=args.from_format,
         )
@@ -145,8 +146,20 @@ def build_parser() -> argparse.ArgumentParser:
              "PDF sources in text mode).",
     )
     p_convert.add_argument("--extract-html", action="store_true", help="Filter noise and extract main content from HTML.")
-    p_convert.add_argument("--no-site-cleanup", action="store_true", help="Skip site-specific HTML cleanup (e.g. Wikipedia) even with --extract-html.")
+    p_convert.add_argument(
+        "--site-cleanup",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Site-specific HTML cleanup (e.g. Wikipedia) with --extract-html (default: html.site_cleanup in config.json).",
+    )
     p_convert.add_argument("--discard-links", action="store_true", help="Replace every hyperlink with its visible text.")
+    p_convert.add_argument(
+        "--spare-gpu",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Leave the GPU to the models already on it, such as a model calling TextConverter "
+             "(default: ai.spare_gpu in config.json).",
+    )
     p_convert.set_defaults(func=cmd_convert)
 
     p_mcp = subparsers.add_parser("mcp", help="Start the MCP server on stdio.")

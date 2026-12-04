@@ -24,6 +24,7 @@ class ConvertOptions:
     discard_links: bool = False
     site_cleanup: bool | None = None
     pdf_mode: str = "text"
+    spare_gpu: bool | None = None
 ```
 How a document is converted. Values are checked on creation: an unknown `template`, `image_handling`, `image_output` or `pdf_mode` raises `ValueError` before any download or AI call. The accepted values are listed in `textconverter.formats`.
 
@@ -35,6 +36,7 @@ How a document is converted. Values are checked on creation: an unknown `templat
 - `discard_links`: Replace every hyperlink with its visible text (any source format).
 - `site_cleanup`: Override for site-specific HTML cleanup during `extract_html`. `None` uses the `html.site_cleanup` config default; `False` disables it for this call.
 - `pdf_mode`: How PDF input is read. `"text"` (default) uses the text layer; `"raster"` renders every page at 200 DPI to an image, which `image_handling` then treats like any other (by default each page is classified and its text transcribed), for scans or PDFs whose text layer is unusable. `"discard"` raises `ValueError` there and on an image source, whose images are the document.
+- `spare_gpu`: Leave the GPU to the models already on it, such as a model calling TextConverter (see `ai.spare_gpu` in [configuration.md](configuration.md#ai)). `None` uses the config value; `True` or `False` overrides it for this call.
 
 ## `TextSource`
 

@@ -432,6 +432,26 @@ class TestCli(BaseConverterTest):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             build_parser().parse_args(["convert", "a.md", "b.html", "--template", "drak"])
 
+    def _options(self, *flags: str):
+        """The ConvertOptions that ``convert`` passes to save_to_file with ``flags``."""
+        from unittest.mock import patch
+        from textconverter.__main__ import build_parser
+        with patch("textconverter.__main__.save_to_file", return_value=["out.md"]) as save, \
+                patch("textconverter.__main__.log_success"):
+            args = build_parser().parse_args(["convert", "in.html", "out.md", *flags])
+            args.func(args)
+        return save.call_args.args[2]
+
+    def test_site_cleanup_flag_overrides_the_config_both_ways(self):
+        for flags, expected in (((), None), (("--site-cleanup",), True), (("--no-site-cleanup",), False)):
+            with self.subTest(flags=flags):
+                self.assertIs(self._options(*flags).site_cleanup, expected)
+
+    def test_spare_gpu_flag_overrides_the_config_both_ways(self):
+        for flags, expected in (((), None), (("--spare-gpu",), True), (("--no-spare-gpu",), False)):
+            with self.subTest(flags=flags):
+                self.assertIs(self._options(*flags).spare_gpu, expected)
+
     def test_clipboard_is_the_source_with_its_format(self):
         from unittest.mock import patch
         from textconverter.__main__ import build_parser

@@ -36,6 +36,24 @@ class TestMcpTools(BaseConverterTest):
             self._call("textconverter_convert_text", text="x", from_format="markdown", to_format="html",
                        image_output="copy")
 
+    def test_spare_gpu_reaches_the_options_of_every_tool(self):
+        from unittest.mock import patch
+        from mcp.server.mcpserver import MCPServer
+        from textconverter.mcp_tools import register_tools
+        calls = {"textconverter_convert_text": ("convert_text", dict(text="x", from_format="markdown",
+                                                                     to_format="html")),
+                 "textconverter_convert_file": ("convert", dict(source="in.md", to_format="html")),
+                 "textconverter_save_file": ("save_to_file", dict(source="in.md", output_path="out.html"))}
+        for tool, (function, arguments) in calls.items():
+            for value in (True, False, None):
+                with self.subTest(tool=tool, spare_gpu=value),                         patch(f"textconverter.api.{function}",
+                              return_value=["out.html"] if function == "save_to_file" else "<p>x</p>") as target:
+                    server = MCPServer("TextConverter")
+                    register_tools(server)
+                    extra = {} if value is None else {"spare_gpu": value}
+                    asyncio.run(server.call_tool(tool, {**arguments, **extra}))
+                    self.assertIs(target.call_args.args[-1 if function == "convert_text" else 2].spare_gpu, value)
+
     def test_tool_names(self):
         tools = asyncio.run(self.server.list_tools())
         self.assertEqual({t.name for t in tools},

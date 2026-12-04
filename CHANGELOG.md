@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--site-cleanup` runs the site cleanup profiles for one conversion when `html.site_cleanup` is off in
+  `config.json`, as `--no-site-cleanup` skips them when it is on.
+- `ai.spare_gpu` in `config.json` (default `false`) leaves the GPU to the models already on it, for a TextConverter
+  driven by a model on the same Ollama server: a model already loaded is used where it is, with its own context
+  size, and one that is not loads on the CPU while another model holds GPU memory. `--spare-gpu` / `--no-spare-gpu`,
+  the MCP tools' `spare_gpu` argument and `ConvertOptions.spare_gpu` override it for one conversion, and the GUI
+  has a **Spare GPU** checkbox. A provider that cannot honour it (`lmstudio`, `llamacpp`) makes the conversion fail
+  before any image is read.
+
+### Changed
+
+- Requires `unified-ai-client>=0.12.1` for AI features.
+- The GUI shows a timed spinner while it lists the AI providers and models, so a slow server no longer looks like
+  a frozen page.
+
+### Fixed
+
+- The GUI provider menu works with UnifiedAiClient 0.12, which moved a provider's file types to
+  `ProviderInfo.capabilities`.
+
 ## [0.6.1] - 2026-11-29
 
 ### Changed

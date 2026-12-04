@@ -69,13 +69,21 @@ CLIPBOARD_FORMAT_LABELS = {"auto": "Automatic: a browser's HTML, else plain text
                            "csv": "CSV"}
 
 
-@st.cache_data(show_spinner=False)
-def _available_providers() -> list[str]:
-    """Providers that can take images now: local servers that answer, cloud providers with a key."""
-    return [p.name for p in list_providers() if "image" in p.file_types]
+@st.cache_data(show_spinner="Listing the AI providers...", show_time=True, max_entries=1)
+def _available_providers() -> dict[str, bool]:
+    """Providers that can take images now, each with whether it can spare the GPU.
+
+    Local servers count when they answer, cloud providers when they have a key.
+    """
+    return {p.name: p.capabilities.spare_gpu for p in list_providers() if "image" in p.capabilities.file_types}
 
 
-@st.cache_data(show_spinner=False)
+def _spares_gpu(provider: str) -> bool:
+    """Whether ``provider`` honours spare_gpu; a provider not listed now is given the benefit of the doubt."""
+    return _available_providers().get(provider, True)
+
+
+@st.cache_data(show_spinner="Listing the models...", show_time=True, max_entries=16)
 def _available_models(provider: str) -> tuple[list[str], str]:
     """Image-capable model ids of a provider, and the error if they could not be listed.
 
@@ -111,7 +119,7 @@ def _init_state() -> None:
     """Fill the session state with the paths and the AI selection from config.json."""
     ai = load_config().ai
     defaults = {"source": _start_source(), "output": "", "source_kind": "file", "provider": ai.provider,
-                "context_size": _configured_context_size(ai.provider)}
+                "context_size": _configured_context_size(ai.provider), "spare_gpu": ai.spare_gpu}
     defaults.update({key: getattr(ai, key) for key in MODEL_KEYS})
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -125,9 +133,8 @@ def _on_provider_change() -> None:
 
 def _path_field(label: str, key: str, placeholder: str, filetypes: list, save: bool) -> str:
     """A text input bound to st.session_state[key], with a button opening a file dialog."""
-    col_text, col_btn = st.columns([4, 1])
+    col_text, col_btn = st.columns([4, 1], vertical_alignment="bottom")
     with col_btn:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         if st.button("💾" if save else "📁", key=f"{key}_btn", use_container_width=True,
                      help="Browse for output path" if save else "Browse for source file"):
             selected = ask_path(st.session_state[key], filetypes, save=save)
@@ -140,7 +147,7 @@ def _path_field(label: str, key: str, placeholder: str, filetypes: list, save: b
 
 def _provider_picker() -> str:
     """Provider selectbox; a saved provider that is unavailable stays selectable, with a warning."""
-    options = _available_providers()
+    options = list(_available_providers())
     current = st.session_state.provider
     if current not in options:
         options = [current, *options]
@@ -195,6 +202,16 @@ def _context_size_picker() -> None:
     )
 
 
+def _spare_gpu_picker(provider: str) -> None:
+    """Spare GPU checkbox, disabled for a provider that cannot keep a model off the GPU."""
+    st.checkbox(
+        "Spare GPU", key="spare_gpu", disabled=not _spares_gpu(provider),
+        help="Leave the GPU to the models already on it, such as a model calling TextConverter: a model "
+             "already loaded is used where it is, one that is not loads on the CPU while another holds the GPU. "
+             "Ollama only; cloud providers need nothing, LM Studio and llama.cpp cannot.",
+    )
+
+
 def _image_outputs() -> tuple[str, ...]:
     """The ways of writing images the output path allows; all of them until it tells the format."""
     to_format = infer_output_format(st.session_state.output)
@@ -237,6 +254,7 @@ def _selected_config() -> AppConfig:
     config = load_config()
     if AI_AVAILABLE:
         chosen = {key: st.session_state[key] for key in ("provider", *MODEL_KEYS)}
+        chosen["spare_gpu"] = st.session_state.spare_gpu and _spares_gpu(chosen["provider"])
         config.ai = dataclasses.replace(config.ai, **chosen)
         block = config.providers.setdefault(config.ai.provider, {})
         block["context_size"] = st.session_state.context_size
@@ -293,6 +311,7 @@ with st.sidebar:
         _model_picker("OCR model", "ocr_model", provider, optional=True)
         _model_picker("Region model", "region_model", provider, optional=True)
         _context_size_picker()
+        _spare_gpu_picker(provider)
         col_refresh, col_save = st.columns(2)
         with col_refresh:
             if st.button("🔄 Refresh", use_container_width=True, help="Reload providers and models"):

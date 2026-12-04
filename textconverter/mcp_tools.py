@@ -38,6 +38,7 @@ def register_tools(mcp: object) -> None:
         site_cleanup: bool | None = None,
         output_dir: str | None = None,
         image_dir_name: str | None = None,
+        spare_gpu: bool | None = None,
     ) -> str:
         """Convert a document given as text to another format and return it.
 
@@ -58,6 +59,8 @@ def register_tools(mcp: object) -> None:
             output_dir: Directory for downloaded remote images (the server's current
                 directory when None).
             image_dir_name: Subdirectory of output_dir for those images.
+            spare_gpu: Leave the GPU to the models already loaded, such as the one calling this
+                tool (Ollama). None uses ai.spare_gpu in config.json.
 
         Returns:
             The converted document.
@@ -66,7 +69,8 @@ def register_tools(mcp: object) -> None:
             options = ConvertOptions(template=template, image_handling=image_handling,
                                      image_output=image_output,
                                      code_parsing=code_parsing, extract_html=extract_html,
-                                     discard_links=discard_links, site_cleanup=site_cleanup)
+                                     discard_links=discard_links, site_cleanup=site_cleanup,
+                                     spare_gpu=spare_gpu)
             return convert_text(text, from_format, to_format, options,
                                 output_dir=output_dir, image_dir_name=image_dir_name)
         return _run(call)
@@ -86,6 +90,7 @@ def register_tools(mcp: object) -> None:
         pdf_mode: str = "text",
         output_dir: str | None = None,
         image_dir_name: str | None = None,
+        spare_gpu: bool | None = None,
     ) -> str:
         """Convert a file or a remote URL to another format and return it.
 
@@ -111,6 +116,8 @@ def register_tools(mcp: object) -> None:
             output_dir: Directory for downloaded and extracted images (the server's
                 current directory when None).
             image_dir_name: Subdirectory of output_dir for those images.
+            spare_gpu: Leave the GPU to the models already loaded, such as the one calling this
+                tool (Ollama). None uses ai.spare_gpu in config.json.
 
         Returns:
             The converted document.
@@ -120,7 +127,7 @@ def register_tools(mcp: object) -> None:
                                      image_output=image_output,
                                      code_parsing=code_parsing, extract_html=extract_html,
                                      discard_links=discard_links, site_cleanup=site_cleanup,
-                                     pdf_mode=pdf_mode)
+                                     pdf_mode=pdf_mode, spare_gpu=spare_gpu)
             return convert(source, to_format, options, from_format=from_format,
                            output_dir=output_dir, image_dir_name=image_dir_name)
         return _run(call)
@@ -138,6 +145,7 @@ def register_tools(mcp: object) -> None:
         discard_links: bool = False,
         site_cleanup: bool | None = None,
         pdf_mode: str = "text",
+        spare_gpu: bool | None = None,
     ) -> str:
         """Convert a file or a remote URL and save the result to a file.
 
@@ -161,6 +169,8 @@ def register_tools(mcp: object) -> None:
                 extract_html. None uses the config default; False disables it.
             pdf_mode: How to read PDF input: 'text' (its text layer) or 'raster'
                 (every page rendered and transcribed by the AI describer).
+            spare_gpu: Leave the GPU to the models already loaded, such as the one calling this
+                tool (Ollama). None uses ai.spare_gpu in config.json.
 
         Returns:
             Confirmation message with the paths written.
@@ -170,7 +180,7 @@ def register_tools(mcp: object) -> None:
                                      image_output=image_output,
                                      code_parsing=code_parsing, extract_html=extract_html,
                                      discard_links=discard_links, site_cleanup=site_cleanup,
-                                     pdf_mode=pdf_mode)
+                                     pdf_mode=pdf_mode, spare_gpu=spare_gpu)
             written = save_to_file(source, output_path, options, from_format=from_format)
             return f"Successfully saved to {', '.join(written)}"
         return _run(call)

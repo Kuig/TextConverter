@@ -26,8 +26,8 @@ class _Info:
         self.__dict__.update(fields)
 
 
-PROVIDERS = [_Info(name="ollama", file_types=frozenset({"image"})),
-             _Info(name="script", file_types=frozenset())]
+PROVIDERS = [_Info(name="ollama", capabilities=_Info(file_types=frozenset({"image"}), spare_gpu=True)),
+             _Info(name="script", capabilities=_Info(file_types=frozenset(), spare_gpu=True))]
 MODELS = [_Info(id="gemma4:e2b", file_types=frozenset({"image"}), embeddings=False),
           _Info(id="gemma4:12b", file_types=frozenset({"image"}), embeddings=False),
           _Info(id="glm-ocr:latest", file_types=frozenset({"image"}), embeddings=False),
@@ -210,6 +210,37 @@ class TestGui(BaseConverterTest):
             app.run()
         box = next(c for c in app.sidebar.checkbox if c.label.startswith("Site-specific cleanup"))
         self.assertFalse(box.value)
+
+    def _spare_gpu_run(self, provider: str, spares: bool, configured: bool) -> tuple[AppTest, object]:
+        """The app with ``provider`` configured and listed, after Convert; returns it and the save_to_file mock."""
+        st.cache_data.clear()
+        cfg = AppConfig()
+        cfg.ai.provider, cfg.ai.spare_gpu = provider, configured
+        providers = [_Info(name=provider, capabilities=_Info(file_types=frozenset({"image"}), spare_gpu=spares))]
+        with patch("unified_ai_client.list_providers", return_value=providers), \
+             patch("unified_ai_client.list_models", return_value=MODELS), \
+             patch("textconverter.config.load_config", side_effect=lambda: cfg), \
+             patch("textconverter.api.save_to_file") as save:
+            app = AppTest.from_file(APP, default_timeout=30)
+            app.run()
+            app.text_input(key="source").input("in.md")
+            app.text_input(key="output").input("out.html")
+            app.run()
+            next(b for b in app.button if b.label == "Convert").click()
+            app.run()
+        self.assertFalse(app.exception, app.exception)
+        return app, save
+
+    def test_spare_gpu_follows_config_and_reaches_the_conversion(self):
+        app, save = self._spare_gpu_run("ollama", spares=True, configured=True)
+        box = app.checkbox(key="spare_gpu")
+        self.assertEqual((box.value, box.disabled), (True, False))
+        self.assertIs(save.call_args.kwargs["config"].ai.spare_gpu, True)
+
+    def test_spare_gpu_is_off_for_a_provider_that_cannot_honour_it(self):
+        app, save = self._spare_gpu_run("lmstudio", spares=False, configured=True)
+        self.assertTrue(app.checkbox(key="spare_gpu").disabled)
+        self.assertIs(save.call_args.kwargs["config"].ai.spare_gpu, False)
 
 
 class TestClipboardSource(BaseConverterTest):

@@ -55,6 +55,8 @@ class ConvertOptions:
             ``extract_html``; None follows ``html.site_cleanup`` in config.json.
         pdf_mode: ``"text"`` reads a PDF's text layer; ``"raster"`` renders
             every page to an image, for the image passes to read.
+        spare_gpu: Leave the GPU to the models already on it, such as a model
+            calling TextConverter; None follows ``ai.spare_gpu`` in config.json.
 
     Raises:
         ValueError: If ``template``, ``image_handling``, ``image_output`` or
@@ -68,6 +70,7 @@ class ConvertOptions:
     discard_links: bool = False
     site_cleanup: bool | None = None
     pdf_mode: str = "text"
+    spare_gpu: bool | None = None
 
     def __post_init__(self) -> None:
         check_choice("template", self.template, TEMPLATES)

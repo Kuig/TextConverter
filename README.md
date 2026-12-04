@@ -112,7 +112,7 @@ On top of that, **site-specific cleanup profiles** activate automatically for pa
 | Wiktionary | `*.wiktionary.org`, with Wikipedia | etymology tree widget, "word of the day" banner | the entry |
 | Wikidata | `wikidata.org`, with Wikipedia | each statement's references, the links to the item's pages on other wikis | labels, descriptions, statements, identifiers |
 
-- Turn site profiles off for one run with `--no-site-cleanup` (API: `site_cleanup=False`); the run then behaves like plain `--extract-html`.
+- Turn site profiles off for one run with `--no-site-cleanup` (API: `site_cleanup=False`); the run then behaves like plain `--extract-html`. `--site-cleanup` turns them on for one run when the configuration has them off.
 - Change the default, or tune the Wikipedia profile, in the `"html"` section of `config.json` (see [docs/configuration.md](docs/configuration.md#html)). Non-English wikis can add their own section titles to `drop_sections`.
 
 `--discard-links` (API: `discard_links=True`) is independent of HTML extraction and of the source format: it replaces every hyperlink with its visible text (a link wrapping an image keeps the image).
@@ -166,6 +166,7 @@ textconverter convert DocsInput/document.md DocsOutput/document.pdf
 
 # Convert with AI image description
 textconverter convert DocsInput/document.pdf DocsOutput/document.md --image-handling describe
+#   ...add --spare-gpu to leave the GPU to the models already on it, such as a model calling TextConverter
 
 # Convert with heuristic code detection
 textconverter convert DocsInput/document.md DocsOutput/document.html --code-parsing
@@ -194,6 +195,8 @@ Available MCP tools:
 
 A failed conversion is returned as a tool error (`isError`) with its message.
 
+A model that drives TextConverter through MCP may run on the same Ollama server as the image models. The tools' `spare_gpu` argument, or `ai.spare_gpu` in `config.json` (see [docs/configuration.md](docs/configuration.md#ai)), leaves the GPU to it: a model already loaded is used where it is, and one that is not loads on the CPU while another model holds GPU memory.
+
 ### Streamlit GUI
 
 ```powershell
@@ -201,7 +204,7 @@ textconverter gui
 textconverter gui DocsInput/document.pdf   # starts with the file as the source
 ```
 
-**Source** chooses between a file or URL and the clipboard; with the clipboard, a line says what it holds ("HTML from https://..., 12,345 characters"), read again on every change and when you press **Convert**, and a menu reads its plain text in a given format instead, as `--from` does. The sidebar holds the conversion options, with one line saying what the image options come to for the source and output, and the AI selection: a provider menu (local servers that answer and cloud providers with a key) and menus for the classification, description and OCR models, listing the models that accept images, plus a context size slider (4k to 256k tokens). **Save as default** writes the selection to `config.json` in the working directory.
+**Source** chooses between a file or URL and the clipboard; with the clipboard, a line says what it holds ("HTML from https://..., 12,345 characters"), read again on every change and when you press **Convert**, and a menu reads its plain text in a given format instead, as `--from` does. The sidebar holds the conversion options, with one line saying what the image options come to for the source and output, and the AI selection: a provider menu (local servers that answer and cloud providers with a key) and menus for the classification, description and OCR models, listing the models that accept images, plus a context size slider (4k to 256k tokens) and a **Spare GPU** checkbox (see [docs/configuration.md](docs/configuration.md#ai)). **Save as default** writes the selection to `config.json` in the working directory.
 
 ### Library
 

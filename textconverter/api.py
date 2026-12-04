@@ -1,6 +1,7 @@
 from __future__ import annotations
 import codecs
 import contextlib
+import dataclasses
 import os
 import pathlib
 import re
@@ -261,6 +262,8 @@ def _transform_and_render(
         paths.absolutize(doc)
         if plan.analyzes:
             from .image_describer import process_images
+            if options.spare_gpu is not None:
+                config = dataclasses.replace(config, ai=dataclasses.replace(config.ai, spare_gpu=options.spare_gpu))
             process_images(doc, doc_dir, config=config, handling=plan.handling, required=plan.ai_required,
                            save_crop=store.save_png, page_source=plan.page_source,
                            overlay_path=overlay_path if from_format == "image" else None)

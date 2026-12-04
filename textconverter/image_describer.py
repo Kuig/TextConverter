@@ -107,12 +107,19 @@ def init_ai(config: AppConfig) -> None:
 
 
 def _preload(model: str, config: AppConfig) -> None:
-    """Load a model before its phase; a failure is logged and left to the calls."""
-    from unified_ai_client import preload_model
+    """Load a model before its phase; a failure is logged and left to the calls.
+
+    Raises:
+        UnsupportedOperationError: If the provider cannot honour
+            ``ai.spare_gpu``: no call that follows could either.
+    """
+    from unified_ai_client import UnsupportedOperationError, preload_model
 
     context_size = config.provider_settings().get("context_size")
     try:
-        preload_model(config.ai.provider, model, context_size=context_size)
+        preload_model(config.ai.provider, model, context_size=context_size, spare_gpu=config.ai.spare_gpu)
+    except UnsupportedOperationError:
+        raise
     except Exception as exc:
         log_warning(f"Could not preload {model}: {exc}")
 
@@ -160,6 +167,7 @@ def _ask(
             format_json=format_json,
             max_tokens=max_tokens,
             thinking=thinking,
+            spare_gpu=config.ai.spare_gpu,
         )
     except Exception as exc:
         log_warning(f"AI call failed for {img_path}, skipping: {exc}")

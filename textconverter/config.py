@@ -106,6 +106,10 @@ class AiConfig:
     Pages (``text`` and ``document_scan`` images) holding more than text are
     split into regions when ``region_model`` is set: it labels the blocks of
     the page, shown to it on a contact sheet.
+
+    ``spare_gpu`` leaves the GPU to the models already on it, such as a model
+    that calls TextConverter: a model already loaded is used where it is, and
+    one that is not loads on the CPU while another model holds GPU memory.
     """
 
     provider: str = "ollama"
@@ -126,6 +130,7 @@ class AiConfig:
     region_model: str = "gemma4:12b"
     region_prompt: str = _DEFAULT_REGION_PROMPT
     region_max_tokens: int | None = 1500
+    spare_gpu: bool = False
 
 
 @dataclass

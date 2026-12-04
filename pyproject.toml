@@ -44,7 +44,7 @@ classifiers = [
 
 [project.optional-dependencies]
 ai = [
-    "unified-ai-client>=0.8.0"
+    "unified-ai-client>=0.12.1"
 ]
 
 [project.urls]

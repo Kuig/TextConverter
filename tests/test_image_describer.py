@@ -724,6 +724,54 @@ class TestThinking(BaseConverterTest):
         self.assertEqual(self._calls(config), {"cls": False, "desc": "default"})
 
 
+class TestSpareGpu(BaseConverterTest):
+    """ai.spare_gpu, or ConvertOptions.spare_gpu over it, reaches every call that can load a model."""
+
+    def _flags(self, run) -> set[bool]:
+        """The spare_gpu values of the call_ai and preload_model calls that ``run()`` makes."""
+        call = MagicMock(side_effect=FakeAi(["diagram"], {"desc": "A diagram."}))
+        with patch("unified_ai_client.call_ai", call), patch("unified_ai_client.preload_model") as preload:
+            run()
+        self.assertTrue(call.call_args_list and preload.call_args_list)
+        return {c.kwargs["spare_gpu"] for c in [*call.call_args_list, *preload.call_args_list]}
+
+    def _process(self, config):
+        from textconverter.image_describer import process_images
+        return lambda: process_images(_doc_with_images(1), "", handling="describe", config=config,
+                                      save_crop=_no_crop)
+
+    def test_off_by_default(self):
+        self.assertEqual(self._flags(self._process(_config())), {False})
+
+    def test_config_turns_it_on(self):
+        config = _config()
+        config.ai.spare_gpu = True
+        self.assertEqual(self._flags(self._process(config)), {True})
+
+    def test_option_overrides_the_config_both_ways(self):
+        import textconverter
+        for configured, option, expected in ((False, True, True), (True, False, False), (True, None, True)):
+            with self.subTest(configured=configured, option=option), tempfile.TemporaryDirectory() as tmp:
+                config = _config()
+                config.ai.spare_gpu = configured
+                options = textconverter.ConvertOptions(image_handling="describe", spare_gpu=option)
+                run = lambda: textconverter.convert(FOTO, "markdown", options, config=config, output_dir=tmp)
+                self.assertEqual(self._flags(run), {expected})
+                self.assertIs(config.ai.spare_gpu, configured, "the caller's config must not change")
+
+    def test_a_provider_that_cannot_spare_the_gpu_stops_the_analysis(self):
+        """UnifiedAiClient refuses spare_gpu on lmstudio before sending: no call could succeed."""
+        import unified_ai_client
+        if isinstance(unified_ai_client, MagicMock):
+            self.skipTest("needs the real unified_ai_client")
+        from textconverter.image_describer import process_images
+        refusal = unified_ai_client.UnsupportedOperationError("cannot steer where a model loads")
+        call = MagicMock()
+        with patch("unified_ai_client.call_ai", call),                 patch("unified_ai_client.preload_model", side_effect=refusal),                 self.assertRaisesRegex(unified_ai_client.UnsupportedOperationError, "cannot steer"):
+            process_images(_doc_with_images(1), "", handling="describe", config=_config(), save_crop=_no_crop)
+        call.assert_not_called()
+
+
 class TestAnswers(BaseConverterTest):
 
     def setUp(self):
