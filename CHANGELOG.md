@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+PDF input, as seen on a Springer LNCS paper typeset with LaTeX:
+
+- Running heads and page numbers set lower on the page (up to 15% of its height, where LNCS on A4 paper puts them)
+  are removed like the others.
+- A page ending with a picture no longer takes in the first line of the next page.
+- Section titles set larger than the text in a bold font that does not say it is bold (Computer Modern's `CMBX`)
+  are headings again.
+- A figure's caption (`Fig. 1.`, `Figure 1:`) is given to its picture, which moves to it, so HTML has a `<figure>`,
+  LaTeX a `figure` with `\caption` and Markdown a `Figure:` line; sub-captions such as `(a) ...` join the caption.
+  A picture whose caption cannot be told for sure stays where it was.
+- A sentence interrupted by a figure, a caption or a page break is whole again, and so is a word broken with a
+  hyphen at a page end.
+- An accent LaTeX draws over a letter (`Universit´a`) is the accented letter (`Universitá`), and a compound word
+  broken at a line end keeps its hyphen (`frequency-domain`, no longer `frequencydomain`).
+- Superscripts are superscript text (`Presti,<sup>1</sup>`, `km s<sup>−1</sup>`) instead of `[1]`, and the lines of
+  a centered block, such as the affiliations under the authors, stay separate lines.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added

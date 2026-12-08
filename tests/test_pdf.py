@@ -10,12 +10,18 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import textconverter
-from textconverter.ast import Document, Heading, Paragraph, Text
+from textconverter.ast import Document, Heading, Image, Paragraph, Text, walk
 from textconverter.config import AppConfig
-from textconverter.parsers._bold_headings import promote_bold_headings
+from textconverter.parsers._bold_headings import header_levels, promote_bold_headings
+from textconverter.parsers._pdf_figures import place_figures
+from textconverter.parsers._pdf_geometry import PdfLine, PdfPage, PdfSpan, PdfText
 from textconverter.parsers._pdf_layout import join_split_paragraphs, page_furniture, strip_furniture
+from textconverter.parsers._pdf_text import (
+    WordBreaks, compose_accents, hyphen_compounds, keep_centered_lines, mark_superscripts, page_superscripts,
+    restore_hyphens,
+)
 from textconverter.parsers.markdown_parser import parse_markdown
-from textconverter.parsers.pdf_parser import _import_pymupdf4llm, parse_pdf
+from textconverter.parsers.pdf_parser import _import_pymupdf4llm, _join_pages, parse_pdf
 from textconverter.renderers._common import plain_text
 from _support import BaseConverterTest, setUpModule, tearDownModule, INPUT_DIR, OUTPUT_DIR
 
@@ -132,6 +138,31 @@ class TestBoldHeadings(BaseConverterTest):
             (2, "DATA AVAILABILITY"), (2, "REFERENCES"), (2, "APPENDIX A: SOME EXTRA MATERIAL"),
         ])
 
+    def test_lncs_sections(self):
+        """12pt bold titles over a 10pt body, in a Computer Modern font that does not flag its bold."""
+        doc = parse_pdf(str(INPUT_DIR / "Continuous Brightness Estimation.pdf"), write_images=False)
+        self.assertEqual(_headings(doc), [
+            (1, "Continuous Brightness Estimation (CoBE): Implementation and its Possible Applications"),
+            (2, "1 Introduction"), (2, "2 Continuous Brightness Estimation (CoBE)"),
+            (2, "3 CoBE vs. MIR Toolbox Brightness"), (2, "4 Equivalent Brightness Frequency (EBF)"),
+            (2, "5 Multipass (or iterative) CoBE"), (2, "6 Conclusion"), (2, "References"),
+        ])
+
+    def test_only_sizes_all_in_bold_are_added(self):
+        def pdf(*spans):
+            line = PdfLine("x", (0, 0, 0, 0), 0, tuple(PdfSpan(text, font, size, 0, (0, 0, 0, 0))
+                                                         for text, font, size in spans))
+            return PdfText((PdfPage(1, 100, 100, (line,)),), frozenset())
+
+        identified = MagicMock(header_id={14: "# "})
+        body = ("Body text " * 20, "CMR10", 10.0)
+        levels = header_levels(identified, pdf(body, ("Title", "CMBX12", 14.3), ("1 Intro", "CMBX12", 12.0)))
+        self.assertEqual(levels.header_id, {14: "# ", 12: "## "})
+        self.assertEqual(levels.get_header_id({"size": 11.9}), "## ")
+        self.assertEqual(levels.get_header_id({"size": 10.0}), "")
+        mixed = pdf(body, ("Author", "TeXGyreTermesX-Regular", 12.0), ("A", "TeXGyreTermesX-Bold", 12.0))
+        self.assertIs(header_levels(identified, mixed), identified)
+
     def test_pdfs_with_headings_are_unchanged(self):
         for name in ("Simple Pdf.pdf", "Vector Image PDF.pdf"):
             with self.subTest(name):
@@ -149,6 +180,22 @@ class TestPageFurniture(BaseConverterTest):
             1: ["Volume X, Issue X, Year", "LGU J. Comput. Sci. & IT"],
             2: ["SHORT PAPER TITLE", "2"], 3: ["Author1 and Author2 (Year)", "3"], 4: ["SHORT PAPER TITLE", "4"],
         })
+
+    def test_lncs_furniture(self):
+        """A Springer LNCS paper on A4 paper: the running heads stand at 11% of the page height."""
+        even, odd = "G. Presti and D.A. Mauro", "Continuous Brightness Estimation (CoBE)"
+        self.assertEqual(page_furniture(str(INPUT_DIR / "Continuous Brightness Estimation.pdf")), {
+            2: ["2", even], 3: [odd, "3"], 4: ["4", even], 5: [odd, "5"], 6: ["6", even], 7: [odd, "7"],
+            8: ["8", even],
+        })
+        doc = parse_pdf(str(INPUT_DIR / "Continuous Brightness Estimation.pdf"), write_images=False)
+        texts = [plain_text(block.children) for block in doc.children if isinstance(block, Paragraph)]
+        self.assertFalse([text for text in texts if even in text or re.search(r"\(CoBE\) \d", text)])
+
+    def test_a_page_ends_a_block(self):
+        """A page ending with an image line does not take in the first line of the next page."""
+        self.assertEqual(_join_pages(["Text.\n\n![](a.png)\n", "Next page", "\n\n"]),
+                         "Text.\n\n![](a.png)\n\nNext page\n\n")
 
     def test_furniture_leaves_the_text(self):
         cases = {
@@ -189,6 +236,141 @@ class TestPageFurniture(BaseConverterTest):
         self.assertEqual(strip_furniture(page, ["2"]), page)
 
 
+def _pdf(*blocks, accents=()):
+    """A one-page PdfText: each block a list of line texts."""
+    lines = tuple(PdfLine(text, (0, 0, 0, 0), number, ()) for number, block in enumerate(blocks) for text in block)
+    return PdfText((PdfPage(1, 100, 100, lines),), frozenset(accents))
+
+
+class TestTextRepairs(BaseConverterTest):
+    """Accents drawn over a letter and compound words broken at a line end."""
+
+    def test_only_accents_drawn_over_a_letter_are_composed(self):
+        text = "Universit´a, T´EL´ECOM, garc¸on, l´ultimo"
+        self.assertEqual(compose_accents(text, frozenset({"´a", "´E"})),
+                         "Universitá, TÉLÉCOM, garc¸on, l´ultimo")
+        self.assertEqual(compose_accents(text, frozenset({"c¸"})), "Universit´a, T´EL´ECOM, garçon, l´ultimo")
+        self.assertEqual(compose_accents("˚x", frozenset({"˚x"})), "˚x")
+
+    def test_compound_words_keep_their_hyphen(self):
+        pdf = _pdf(["the frequency-", "domain transforms and the possi-", "bility"],
+                   ["each frequency of a time domain signal"])
+        self.assertEqual(hyphen_compounds(pdf), {"frequencydomain": "frequency-domain"})
+        self.assertEqual(restore_hyphens("frequencydomain, frequencydomains", hyphen_compounds(pdf)),
+                         "frequency-domain, frequencydomains")
+
+    def test_a_break_across_blocks_or_a_used_word_is_not_a_compound(self):
+        self.assertEqual(hyphen_compounds(_pdf(["the frequency-"], ["domain of a frequency domain"])), {})
+        self.assertEqual(hyphen_compounds(_pdf(["a back-", "ground, the background", "back and ground"])), {})
+
+    def test_superscripts_after_the_same_text(self):
+        line = PdfLine("Presti,1 and Mauro1,2 see [1]", (0, 0, 0, 0), 0, tuple(
+            PdfSpan(text, "CMR10", 10, flags, (0, 0, 0, 0))
+            for text, flags in (("Presti,", 0), ("1", 1), (" and Mauro", 0), ("1", 1), (",", 1), ("2", 1),
+                                (" see [1]", 0))))
+        superscripts = page_superscripts(PdfPage(1, 100, 100, (line,)))
+        self.assertEqual(mark_superscripts("Presti, [1] and Mauro [1][,][2] see [1] and [link](u)", superscripts),
+                         "Presti,<sup>1</sup> and Mauro<sup>1,2</sup> see [1] and [link](u)")
+
+    def test_centered_lines_keep_their_breaks(self):
+        def line(text, x0, x1):
+            return PdfLine(text, (x0, 0, x1, 0), 0, ())
+
+        page = PdfPage(1, 200, 300, (line("Dept. of Things,", 40, 160), line("Milan", 85, 115),
+                                     line("A justified line of text", 20, 180), line("its last line", 20, 90)))
+        self.assertEqual(keep_centered_lines("Dept. of Things,\nMilan\n\nA justified line of text\nits last line",
+                                             page, frozenset()),
+                         "Dept. of Things,  \nMilan\n\nA justified line of text\nits last line")
+
+    def test_lncs_text(self):
+        doc = parse_pdf(str(INPUT_DIR / "Continuous Brightness Estimation.pdf"), write_images=False)
+        text = "\n".join(plain_text(block.children) for block in doc.children if isinstance(block, Paragraph))
+        for expected in ("Universitá degli Studi", "Institut Mines-Télécom, TÉLÉCOM ParisTech", "frequency-domain",
+                         "the possibility", "complex descriptors"):
+            self.assertIn(expected, text)
+        self.assertNotIn("´", text)
+        authors = doc.children[1].children
+        self.assertEqual([(node.content, node.script) for node in authors if isinstance(node, Text)],
+                         [("G. Presti,", None), ("1", "sup"), (" and D.A. Mauro", None), ("1,2", "sup")])
+        self.assertIn("(DI),\nUniversitá degli Studi di Milano, Milan, Italy\n2 Institut", text)
+        self.assertIn("See [1] for a review", text)
+
+
+def _captions(doc):
+    """Each image's file name and the start of its caption."""
+    return [(os.path.basename(node.src), plain_text(node.caption)[:24])
+            for node in walk(doc) if isinstance(node, Image)]
+
+
+class TestFigures(BaseConverterTest):
+    """Figure captions given to their images, the images moved to them."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def _page(self, *blocks):
+        lines = tuple(PdfLine(text, box, number, ()) for number, (text, box) in enumerate(blocks))
+        return PdfPage(1, 200, 300, lines)
+
+    def _picture(self, name, box):
+        from PIL import Image as PILImage
+        path = self.dir / name
+        PILImage.new("RGB", (round((box[2] - box[0]) * 150 / 72), round((box[3] - box[1]) * 150 / 72))).save(path)
+        return path.as_posix()
+
+    def test_the_image_goes_to_its_caption(self):
+        box = (20, 20, 92, 92)
+        path = self._picture("doc.pdf-0-0.png", box)
+        page = self._page(("(a) Left", (20, 95, 60, 100)), ("Fig. 1. A caption", (20, 110, 180, 120)),
+                          ("Body text.", (20, 130, 180, 140)))
+        text = f"**Fig. 1.** A caption\n\n(a) Left\n\nBody text.\n\n![]({path})\n"
+        doc = parse_markdown(place_figures(text, page, [box], frozenset()), indented_code=False)
+        self.assertEqual(_captions(doc), [("doc.pdf-0-0.png", "A caption (a) Left")])
+        self.assertEqual(plain_text(doc.children[-1].children), "Body text.")
+
+    def test_what_cannot_be_matched_is_left_alone(self):
+        box = (20, 20, 92, 92)
+        path = self._picture("doc.pdf-0-0.png", box)
+        text = f"Fig. 1. A caption\n\nBody text.\n\n![]({path})\n"
+        caption, body = ("Fig. 1. A caption", (20, 110, 180, 120)), ("Body text.", (20, 95, 180, 105))
+        for page, pictures in ((self._page(caption, body), [box]),           # text between image and caption
+                               (self._page(caption), []),                    # a drawing, not a picture
+                               (self._page(caption), [(20, 20, 50, 50)]),    # a file of another size
+                               (self._page(("Body text.", (20, 110, 180, 120))), [box])):  # no caption
+            with self.subTest(pictures=pictures):
+                self.assertEqual(place_figures(text, page, pictures, frozenset()), text)
+
+    def test_journal_figures(self):
+        cases = {
+            "Continuous Brightness Estimation.pdf": [
+                ("Continuous-Brightness-Estimation.pdf-1-0.png", ""),
+                ("Continuous-Brightness-Estimation.pdf-1-1.png", "A flow chart of the prop"),
+                ("Continuous-Brightness-Estimation.pdf-2-0.png", "A: Input signal. We reco"),
+                ("Continuous-Brightness-Estimation.pdf-2-1.png", "Due to the HPF, high fre"),
+                ("Continuous-Brightness-Estimation.pdf-3-0.png", "Sweep response for CoBE "),
+                ("Continuous-Brightness-Estimation.pdf-4-0.png", "The same sound of Fig. 2"),
+                ("Continuous-Brightness-Estimation.pdf-5-0.png", "(upper) Plotting the res"),
+                ("Continuous-Brightness-Estimation.pdf-5-1.png", "The brightness value “B”"),
+                ("Continuous-Brightness-Estimation.pdf-6-0.png", "(upper) EBF over 5 itera"),
+            ],
+            "Journal PDF.pdf": [("Journal-PDF.pdf-2-0.png", "General Caption for Figu")],
+            "Weird Journal PDF.pdf": [("Weird-Journal-PDF.pdf-0-0.png", "This is an example figur")],
+        }
+        for name, expected in cases.items():
+            with self.subTest(name):
+                doc = parse_pdf(str(INPUT_DIR / name), output_dir=str(self.dir), image_dir_name=name[:5])
+                self.assertEqual(_captions(doc), expected)
+        caption = next(node for node in walk(doc) if isinstance(node, Image)).caption
+        self.assertTrue(plain_text(caption).endswith("main body of the text."))
+        doc = parse_pdf(str(INPUT_DIR / "Continuous Brightness Estimation.pdf"), output_dir=str(self.dir),
+                        image_dir_name="cbe")
+        self.assertFalse([block for block in doc.children if isinstance(block, Paragraph)
+                          and plain_text(block.children).startswith(("(a)", "Fig."))])
+
+
 def _texts(*contents):
     return [Paragraph(children=[Text(content)]) for content in contents]
 
@@ -222,6 +404,36 @@ class TestSplitParagraphs(BaseConverterTest):
 
     def test_no_double_space(self):
         self.assertEqual(self._join(*_texts("patterns ", "[3] next")), ["patterns [3] next"])
+
+    def test_figures_and_captions_in_between_are_skipped(self):
+        from textconverter.ast import Image
+        picture = Paragraph(children=[Image(src="p.png", alt="")])
+        doc = Document(children=[*_texts("takes 8"), picture, *_texts("Fig. 5. The same sound.", "ms to process")])
+        join_split_paragraphs(doc)
+        self.assertEqual([plain_text(block.children) for block in doc.children],
+                         ["takes 8 ms to process", "", "Fig. 5. The same sound."])
+        self.assertEqual(self._join(*_texts("a list,", "Fig. 2. A caption")), ["a list,", "Fig. 2. A caption"])
+        doc = Document(children=[*_texts("open"), Heading(level=2, children=[Text("Title")]), *_texts("text")])
+        join_split_paragraphs(doc)
+        self.assertEqual(len(doc.children), 3)
+
+    def test_a_word_broken_at_a_block_end_is_whole_again(self):
+        breaks = WordBreaks(frozenset({"investi", "frequency"}), frozenset({"frequency", "domain"}))
+        for first, second, joined in (("to investi", "gate its", "to investigate its"),
+                                      ("to investi-", "gate its", "to investigate its"),
+                                      ("the frequency", "domain of", "the frequency-domain of"),
+                                      ("the other", "gate", "the other gate")):
+            with self.subTest(first=first):
+                doc = Document(children=_texts(first, second))
+                join_split_paragraphs(doc, breaks)
+                self.assertEqual(plain_text(doc.children[0].children), joined)
+
+    def test_lncs_sentences_are_whole(self):
+        doc = parse_pdf(str(INPUT_DIR / "Continuous Brightness Estimation.pdf"), write_images=False)
+        paragraphs = [plain_text(p.children) for p in doc.children if isinstance(p, Paragraph)]
+        for joined in ("Classical brightness implementations", "takes 8 ms to process",
+                       "rough pitch tracker for monophonic signals", "needs to be done to investigate its limitations"):
+            self.assertTrue(any(joined in p for p in paragraphs), joined)
 
     def test_journal_sentences_are_whole(self):
         doc = parse_pdf(str(INPUT_DIR / "Journal PDF.pdf"), write_images=False)

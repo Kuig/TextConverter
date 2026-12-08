@@ -3,12 +3,15 @@
 PDF text extraction recognizes headings by font size only, so a title in the
 body size and bold comes out as a bold paragraph. ``promote_bold_headings``
 turns such paragraphs into ``Heading`` nodes when the document has no heading
-structure of its own.
+structure of its own. ``header_levels`` widens the font-size rule itself to
+sizes set only in bold fonts, which pymupdf4llm leaves out.
 """
 from __future__ import annotations
 import re
+from collections import Counter
 from ..ast import Document, Heading, ListBlock, Node, Paragraph, Text
 from ..renderers._common import plain_text
+from ._pdf_geometry import PdfSpan, PdfText
 
 _MAX_CHARS = 100
 _MAX_WORDS = 15
@@ -18,6 +21,54 @@ _MAX_LEVEL = 6
 
 _ARABIC = re.compile(r'(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+(?=[^\W\d_])')
 _ROMAN = re.compile(r'[IVX]+\.\s+(?=[^\W\d_])')
+# A bold font by its name, for the fonts whose flags do not say it (Type 1 fonts:
+# Computer Modern's CMBX, CMB, CMBSY).
+_BOLD_FONT = re.compile(r'bold|black|heavy|demi|^(?:[A-Z]{6}\+)?CMB(?:X|SY|\d)', re.IGNORECASE)
+_BOLD_FLAG = 16
+
+
+def header_levels(identified, pdf: PdfText):
+    """The ``hdr_info`` for pymupdf4llm: its own header levels, plus the sizes only bold fonts use.
+
+    pymupdf4llm's ``IdentifyHeaders`` (``identified``) reads a size as a
+    heading only above 12pt, and a font as bold only from its flags, so the
+    12pt bold section titles of a LaTeX paper with a 10pt body come out as
+    body text. A size above the body text's whose characters are all bold is
+    a heading here too, and the levels follow the sizes, largest first. With no
+    such size, ``identified`` is returned as it is.
+    """
+    chars: Counter[int] = Counter()
+    bold: Counter[int] = Counter()
+    for page in pdf.pages:
+        for line in page.lines:
+            for span in line.spans:
+                count = len(span.text.strip())
+                chars[round(span.size)] += count
+                if _is_bold(span):
+                    bold[round(span.size)] += count
+    if not chars:
+        return identified
+    body = max(chars, key=lambda size: (chars[size], size))
+    extra = {size for size, count in chars.items()
+             if size > body and size not in identified.header_id and count and bold[size] == count}
+    if not extra:
+        return identified
+    return _Headers(sorted(set(identified.header_id) | extra, reverse=True)[:_MAX_LEVEL])
+
+
+class _Headers:
+    """Header levels by rounded font size, as pymupdf4llm's ``get_header_id`` gives them."""
+
+    def __init__(self, sizes: list[int]):
+        self.header_id = {size: '#' * level + ' ' for level, size in enumerate(sizes, 1)}
+
+    def get_header_id(self, span: dict, page=None) -> str:
+        """The Markdown heading prefix of a text span ("" for body text)."""
+        return self.header_id.get(round(span['size']), '')
+
+
+def _is_bold(span: PdfSpan) -> bool:
+    return bool(span.flags & _BOLD_FLAG) or bool(_BOLD_FONT.search(span.font))
 
 
 def promote_bold_headings(doc: Document) -> None:

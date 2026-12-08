@@ -3,8 +3,14 @@ import os
 from ..ast import Document, Image, Paragraph, walk
 from ..formats import PDF_MODES, check_choice
 from ..logger import log_action, log_warning
-from ._bold_headings import promote_bold_headings
+from ._bold_headings import header_levels, promote_bold_headings
+from ._pdf_figures import place_figures
+from ._pdf_geometry import PdfText, read_pdf_text
 from ._pdf_layout import join_split_paragraphs, page_furniture, strip_furniture
+from ._pdf_text import (
+    WordBreaks, compose_accents, hyphen_compounds, keep_centered_lines, mark_superscripts, page_superscripts,
+    restore_hyphens,
+)
 from .markdown_parser import parse_markdown
 
 # GLM-OCR's reference pipeline renders pages at 200 DPI; more mostly costs time.
@@ -69,10 +75,10 @@ def parse_pdf(
             os.makedirs(target_dir, exist_ok=True)
             created_dir = target_dir
         kwargs['image_path'] = target_dir
-    # Page by page, so that each page loses its own running heads, footers and page numbers
-    furniture = page_furniture(file_path)
-    md_text = ''.join(strip_furniture(chunk['text'], furniture.get(chunk['metadata'].get('page'), []))
-                      for chunk in pymupdf4llm.to_markdown(file_path, page_chunks=True, **kwargs))
+    pdf_text = read_pdf_text(file_path)
+    kwargs['hdr_info'] = header_levels(pymupdf4llm.IdentifyHeaders(file_path), pdf_text)
+    chunks = pymupdf4llm.to_markdown(file_path, page_chunks=True, **kwargs)
+    md_text = _join_pages(_page_markdown(chunks, pdf_text))
 
     # Clean up created_dir if it was created but remains empty (no images in PDF)
     if created_dir and os.path.exists(created_dir):
@@ -88,7 +94,7 @@ def parse_pdf(
 
     # Re-parse through our own Markdown parser to keep the AST consistent
     doc = parse_markdown(md_text, code_parsing=code_parsing, indented_code=False)
-    join_split_paragraphs(doc)
+    join_split_paragraphs(doc, WordBreaks.of(pdf_text))
     promote_bold_headings(doc)
 
     # Strip the directory prefix from image paths so references stay relative to the document
@@ -97,6 +103,39 @@ def parse_pdf(
             basename = os.path.basename(node.src)
             node.src = f"{image_dir_name}/{basename}" if image_dir_name else basename
     return doc
+
+
+def _page_markdown(chunks: list[dict], pdf_text: PdfText) -> list[str]:
+    """The Markdown of each of pymupdf4llm's page chunks, repaired from what the PDF shows.
+
+    A page loses its own running heads, footers and page numbers, then its
+    text takes the accents and compound hyphens of the PDF, its figures their
+    captions, its centered blocks their lines and its superscripts.
+    """
+    furniture = page_furniture(pdf_text)
+    compounds = hyphen_compounds(pdf_text)
+    pages = []
+    for chunk in chunks:
+        number = chunk['metadata'].get('page')
+        text = strip_furniture(chunk['text'], furniture.get(number, []))
+        text = restore_hyphens(compose_accents(text, pdf_text.stacked_accents), compounds)
+        page = pdf_text.page(number) if isinstance(number, int) else None
+        if page is not None:
+            pictures = [tuple(image['bbox']) for image in chunk.get('images') or []]
+            text = place_figures(text, page, pictures, pdf_text.stacked_accents)
+            text = keep_centered_lines(text, page, pdf_text.stacked_accents)
+            text = mark_superscripts(text, page_superscripts(page))
+        pages.append(text)
+    return pages
+
+
+def _join_pages(pages: list[str]) -> str:
+    """The pages' Markdown as one text.
+
+    A page ends a block: a blank line follows each, even one ending with an
+    image line, which would otherwise take in the first line of the next page.
+    """
+    return ''.join(text.rstrip('\n') + '\n\n' for text in pages if text.strip())
 
 
 def _parse_raster(file_path: str, pages_dir: str) -> Document:
